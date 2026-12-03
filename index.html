@@ -1,0 +1,1233 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Memory Market Tracker | メモリ需給・価格ダッシュボード</title>
+
+  <!-- Google Fonts: Inter & Noto Sans JP -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Inter"', '"Noto Sans JP"', 'sans-serif'],
+          },
+          colors: {
+            surface: '#f8fafc',
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Chart.js v4 via CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+  <style>
+    /* Ensure crisp tabular numbers for financial/analytics figures */
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    /* Custom subtle scrollbar for tables on mobile */
+    .custom-scrollbar::-webkit-scrollbar {
+      height: 6px;
+      width: 6px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: #f1f5f9;
+      border-radius: 9999px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+  </style>
+</head>
+<body class="bg-[#f8fafc] text-slate-900 font-sans antialiased selection:bg-indigo-100 selection:text-indigo-900">
+
+  <!-- Toast Notification Container (Replaces alert/confirm) -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- Hidden File Input for Local JSON Import -->
+  <input type="file" id="jsonFileInput" accept=".json,application/json" class="hidden" />
+
+  <!-- Main Container -->
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+
+    <!-- 1. Header Section -->
+    <header class="bg-white border border-slate-200/80 rounded-2xl p-5 sm:p-6 shadow-sm">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div class="space-y-1.5">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" />
+              </svg>
+            </div>
+            <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+              Memory Market Tracker
+              <span class="block sm:inline sm:ml-1.5 text-sm sm:text-base font-medium text-slate-500">メモリ需給・価格ダッシュボード</span>
+            </h1>
+          </div>
+          <p class="text-xs sm:text-sm text-slate-500 leading-relaxed">
+            データソース: Yahoo!ショッピングAPI（代表実売価格） / FRED API（米国半導体PPI） / e-Stat API（生産動態統計・在庫率）
+          </p>
+        </div>
+
+        <!-- Status & Actions -->
+        <div class="flex flex-wrap items-center gap-2.5 pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-100">
+          <!-- Data Source Badge -->
+          <div id="dataSourceBadge" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200/80">
+            <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+            <span id="dataSourceText">デモデータ表示中</span>
+          </div>
+
+          <!-- Last Updated -->
+          <div class="text-xs text-slate-500 px-2 py-1 bg-slate-50 rounded-lg border border-slate-200/60 tabular-nums">
+            最終更新: <span id="lastUpdatedText" class="font-semibold text-slate-700">--</span>
+          </div>
+
+          <!-- JSON Import Button -->
+          <button id="btnImportJson" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 shadow-xs transition-colors cursor-pointer">
+            <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+            </svg>
+            JSONファイル読込
+          </button>
+
+          <!-- JSON Export Button -->
+          <button id="btnExportJson" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-900 hover:bg-slate-800 text-white shadow-xs transition-colors cursor-pointer">
+            <svg class="w-4 h-4 text-slate-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+            </svg>
+            サンプルJSON書出
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 2. Market Turnaround Signal Banner -->
+    <section id="signalBanner" class="rounded-2xl border p-4 sm:p-5 shadow-sm transition-colors bg-emerald-50/80 border-emerald-200/80">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div class="flex items-start gap-3.5">
+          <div id="signalIconWrapper" class="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0 mt-0.5">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 6L9 12.75l4.286-4.286a11.948 11.948 0 014.306 6.43l.776 2.898m0 0l3.182-5.511m-3.182 5.51l-5.511-3.181" />
+            </svg>
+          </div>
+          <div class="space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-xs font-semibold uppercase tracking-wider text-emerald-700">市場サイクル判定（直近3ヶ月分析）</span>
+              <span id="signalPhaseBadge" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-600 text-white">
+                ピークアウト・好転の兆し
+              </span>
+            </div>
+            <p id="signalDescription" class="text-sm text-slate-700 leading-relaxed">
+              分析中...
+            </p>
+          </div>
+        </div>
+        <div class="flex items-center gap-4 shrink-0 bg-white/70 backdrop-blur-xs px-4 py-2.5 rounded-xl border border-emerald-200/60 text-xs">
+          <div>
+            <div class="text-slate-500">直近3ヶ月 価格モメンタム</div>
+            <div id="signalPriceMomentum" class="text-sm font-bold text-emerald-700 tabular-nums mt-0.5">--</div>
+          </div>
+          <div class="w-px h-8 bg-slate-200"></div>
+          <div>
+            <div class="text-slate-500">直近3ヶ月 在庫率変化</div>
+            <div id="signalInventoryTrend" class="text-sm font-bold text-indigo-700 tabular-nums mt-0.5">--</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. 4 KPI Cards -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <!-- KPI 1: DDR5 Retail Price -->
+      <div class="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm flex flex-col justify-between">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold text-slate-500">DDR5-5600 (16GB×2)</span>
+          <span class="w-2.5 h-2.5 rounded-full bg-indigo-500"></span>
+        </div>
+        <div class="mt-3">
+          <div id="kpiDdr5Price" class="text-2xl sm:text-3xl font-bold text-slate-900 tabular-nums tracking-tight">--</div>
+          <div class="text-xs text-slate-400 mt-0.5">代表銘柄 実売中央値</div>
+        </div>
+        <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs tabular-nums">
+          <div class="flex items-center gap-1">
+            <span class="text-slate-500">前月比:</span>
+            <span id="kpiDdr5Mom" class="font-semibold">--</span>
+          </div>
+          <div class="flex items-center gap-1">
+            <span class="text-slate-500">高値比:</span>
+            <span id="kpiDdr5Peak" class="font-semibold">--</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- KPI 2: NVMe SSD Retail Price -->
+      <div class="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm flex flex-col justify-between">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold text-slate-500">NVMe SSD (1TB)</span>
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+        </div>
+        <div class="mt-3">
+          <div id="kpiSsdPrice" class="text-2xl sm:text-3xl font-bold text-slate-900 tabular-nums tracking-tight">--</div>
+          <div class="text-xs text-slate-400 mt-0.5">代表銘柄 実売中央値</div>
+        </div>
+        <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs tabular-nums">
+          <div class="flex items-center gap-1">
+            <span class="text-slate-500">前月比:</span>
+            <span id="kpiSsdMom" class="font-semibold">--</span>
+          </div>
+          <div class="flex items-center gap-1">
+            <span class="text-slate-500">高値比:</span>
+            <span id="kpiSsdPeak" class="font-semibold">--</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- KPI 3: Semiconductor PPI (FRED) -->
+      <div class="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm flex flex-col justify-between">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold text-slate-500">半導体・電子部品 PPI</span>
+          <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
+        </div>
+        <div class="mt-3">
+          <div id="kpiPpiValue" class="text-2xl sm:text-3xl font-bold text-slate-900 tabular-nums tracking-tight">--</div>
+          <div class="text-xs text-slate-400 mt-0.5">FRED: PCU33443344</div>
+        </div>
+        <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs tabular-nums">
+          <div class="flex items-center gap-1">
+            <span class="text-slate-500">前年同月比:</span>
+            <span id="kpiPpiYoy" class="font-semibold">--</span>
+          </div>
+          <div class="flex items-center gap-1">
+            <span class="text-slate-500">前月比:</span>
+            <span id="kpiPpiMom" class="font-semibold">--</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- KPI 4: Memory Inventory Ratio (e-Stat) -->
+      <div class="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm flex flex-col justify-between">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold text-slate-500">メモリ在庫率指数</span>
+          <span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span>
+        </div>
+        <div class="mt-3">
+          <div id="kpiInvValue" class="text-2xl sm:text-3xl font-bold text-slate-900 tabular-nums tracking-tight">--</div>
+          <div class="text-xs text-slate-400 mt-0.5">e-Stat 生産動態統計ベース</div>
+        </div>
+        <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs tabular-nums">
+          <div class="flex items-center gap-1">
+            <span class="text-slate-500">3ヶ月変化:</span>
+            <span id="kpiInvTrend" class="font-semibold">--</span>
+          </div>
+          <span id="kpiInvStatus" class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600">--</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Main Interactive Dual-Axis Chart -->
+    <section class="bg-white border border-slate-200/80 rounded-2xl p-5 sm:p-6 shadow-sm space-y-4">
+      <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+        <div>
+          <h2 class="text-base sm:text-lg font-bold text-slate-900">メモリ価格推移 × 需給バランス（在庫率）</h2>
+          <p class="text-xs text-slate-500 mt-0.5">在庫率の低下（供給逼迫）と価格高騰の相関、および足元の在庫回復・価格ピークアウトを確認できます。</p>
+        </div>
+
+        <!-- Controls: Range Filter & Indexed Mode Toggle -->
+        <div class="flex flex-wrap items-center gap-3">
+          <!-- Indexed Mode Toggle -->
+          <label class="inline-flex items-center gap-2 cursor-pointer select-none bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200/80">
+            <input type="checkbox" id="toggleIndexedMode" class="sr-only peer" />
+            <div class="w-8 h-4.5 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:bg-indigo-600 relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:after:translate-x-3.5"></div>
+            <span class="text-xs font-medium text-slate-700">指数化比較モード (開始月=100)</span>
+          </label>
+
+          <!-- Time Range Buttons -->
+          <div class="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200/60" role="group">
+            <button type="button" data-range="6" class="range-btn px-3 py-1 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition-colors cursor-pointer">6M</button>
+            <button type="button" data-range="12" class="range-btn px-3 py-1 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition-colors cursor-pointer">1Y</button>
+            <button type="button" data-range="24" class="range-btn px-3 py-1 rounded-lg text-xs font-semibold bg-white text-indigo-700 shadow-xs transition-colors cursor-pointer">2Y</button>
+            <button type="button" data-range="all" class="range-btn px-3 py-1 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition-colors cursor-pointer">ALL</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Series Checkboxes -->
+      <div class="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1 pb-2 border-b border-slate-100 text-xs">
+        <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+          <input type="checkbox" id="chkDdr5" checked class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+          <span class="w-3 h-0.5 bg-indigo-600 inline-block"></span>
+          <span class="font-medium text-slate-700">DDR5 実売価格 (円)</span>
+        </label>
+        <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+          <input type="checkbox" id="chkSsd" checked class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500" />
+          <span class="w-3 h-0.5 bg-emerald-600 inline-block"></span>
+          <span class="font-medium text-slate-700">NVMe SSD 実売価格 (円)</span>
+        </label>
+        <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+          <input type="checkbox" id="chkPpi" class="rounded border-slate-300 text-amber-500 focus:ring-amber-500" />
+          <span class="w-3 h-0.5 bg-amber-500 inline-block border-t border-dashed border-amber-500"></span>
+          <span class="font-medium text-slate-700">半導体 PPI (指数)</span>
+        </label>
+        <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+          <input type="checkbox" id="chkInv" checked class="rounded border-slate-300 text-sky-500 focus:ring-sky-500" />
+          <span class="w-3 h-2.5 bg-sky-200/80 border border-sky-400/50 rounded-xs inline-block"></span>
+          <span class="font-medium text-slate-700">メモリ在庫率指数 (右軸)</span>
+        </label>
+      </div>
+
+      <!-- Chart Canvas Container -->
+      <div class="relative h-[320px] sm:h-[380px] w-full">
+        <canvas id="mainChart"></canvas>
+      </div>
+    </section>
+
+    <!-- 5. Two Secondary Analytical Charts -->
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <!-- Left: Supply-Demand Cycle Map -->
+      <div class="bg-white border border-slate-200/80 rounded-2xl p-5 sm:p-6 shadow-sm flex flex-col">
+        <div class="mb-4">
+          <h3 class="text-base font-bold text-slate-900">需給サイクルマップ（在庫率 vs 価格前月比）</h3>
+          <p class="text-xs text-slate-500 mt-0.5">在庫率（横軸）とDDR5/SSD合成価格の前月比（縦軸）の軌跡。右下象限への移行が好転のシグナルです。</p>
+        </div>
+        <div class="relative h-[300px] sm:h-[320px] w-full flex-1">
+          <canvas id="cycleChart"></canvas>
+        </div>
+      </div>
+
+      <!-- Right: Category Cumulative Change Comparison -->
+      <div class="bg-white border border-slate-200/80 rounded-2xl p-5 sm:p-6 shadow-sm flex flex-col">
+        <div class="mb-4">
+          <h3 class="text-base font-bold text-slate-900">カテゴリ別 騰落率比較（開始時点比）</h3>
+          <p class="text-xs text-slate-500 mt-0.5">選択期間の開始月を 0% とした累積騰落率。消費者向け製品への価格波及とピークアウトの差を比較します。</p>
+        </div>
+        <div class="relative h-[300px] sm:h-[320px] w-full flex-1">
+          <canvas id="growthChart"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Monitored Retail SKU Table -->
+    <section class="bg-white border border-slate-200/80 rounded-2xl shadow-sm overflow-hidden">
+      <div class="p-5 sm:p-6 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div>
+          <h3 class="text-base font-bold text-slate-900">定点観測 代表SKUリスト（JANコード固定監視）</h3>
+          <p class="text-xs text-slate-500 mt-0.5">Yahoo!ショッピングAPI等で毎日取得する定番モデルの実売価格サマリー</p>
+        </div>
+        <span class="text-xs text-slate-400">※新品・送料別/込の代表値</span>
+      </div>
+      <div class="overflow-x-auto custom-scrollbar">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <th class="py-3 px-5">カテゴリ</th>
+              <th class="py-3 px-4">製品名 / 型番</th>
+              <th class="py-3 px-4">JANコード</th>
+              <th class="py-3 px-4 text-right">最新最安値</th>
+              <th class="py-3 px-4 text-right">実売中央値</th>
+              <th class="py-3 px-4 text-right">直近30日比</th>
+              <th class="py-3 px-5 text-center">ステータス</th>
+            </tr>
+          </thead>
+          <tbody id="skuTableBody" class="divide-y divide-slate-100 text-sm">
+            <!-- Populated via JavaScript -->
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Footer -->
+    <footer class="text-center text-xs text-slate-400 py-4">
+      Memory Market Tracker — Static Dashboard powered by Chart.js &amp; Tailwind CSS.
+      <span class="hidden sm:inline"> | </span>
+      <br class="sm:hidden" />
+      <code class="text-slate-500">./data/market_data.json</code> を配置すると自動で実データ表示に切り替わります。
+    </footer>
+  </div>
+
+  <!-- Application Logic -->
+  <script>
+    /**
+     * Embedded Realistic Demo Data (Jan 2025 – Dec 2026)
+     * Illustrates AI-driven demand surge (tight inventory, rising prices)
+     * followed by early turnaround signals in late 2026 (inventory recovering, retail prices easing).
+     */
+    const DEMO_DATA = {
+      meta: {
+        lastUpdated: "2026-12-03",
+        sourceNote: "Demo Dataset (Yahoo! Shopping API / FRED PCU33443344 / e-Stat 生産動態統計 想定スキーマ)"
+      },
+      series: [
+        { month: "2025-01", ddr5_jpy: 14200, ssd_jpy: 11800, ppi_index: 108.4, inventory_ratio: 102.5 },
+        { month: "2025-02", ddr5_jpy: 14350, ssd_jpy: 11900, ppi_index: 109.1, inventory_ratio: 101.0 },
+        { month: "2025-03", ddr5_jpy: 14600, ssd_jpy: 12100, ppi_index: 110.2, inventory_ratio: 98.8 },
+        { month: "2025-04", ddr5_jpy: 15100, ssd_jpy: 12450, ppi_index: 111.8, inventory_ratio: 96.2 },
+        { month: "2025-05", ddr5_jpy: 15800, ssd_jpy: 12900, ppi_index: 113.5, inventory_ratio: 93.0 },
+        { month: "2025-06", ddr5_jpy: 16500, ssd_jpy: 13400, ppi_index: 115.6, inventory_ratio: 89.5 },
+        { month: "2025-07", ddr5_jpy: 17300, ssd_jpy: 13950, ppi_index: 117.9, inventory_ratio: 86.4 },
+        { month: "2025-08", ddr5_jpy: 18100, ssd_jpy: 14500, ppi_index: 120.1, inventory_ratio: 83.2 },
+        { month: "2025-09", ddr5_jpy: 18900, ssd_jpy: 15100, ppi_index: 122.4, inventory_ratio: 80.5 },
+        { month: "2025-10", ddr5_jpy: 19600, ssd_jpy: 15600, ppi_index: 124.2, inventory_ratio: 78.1 },
+        { month: "2025-11", ddr5_jpy: 20400, ssd_jpy: 16100, ppi_index: 126.0, inventory_ratio: 76.4 },
+        { month: "2025-12", ddr5_jpy: 21100, ssd_jpy: 16500, ppi_index: 127.8, inventory_ratio: 75.2 },
+        { month: "2026-01", ddr5_jpy: 21800, ssd_jpy: 16850, ppi_index: 129.3, inventory_ratio: 74.5 },
+        { month: "2026-02", ddr5_jpy: 22300, ssd_jpy: 17100, ppi_index: 130.7, inventory_ratio: 74.0 },
+        { month: "2026-03", ddr5_jpy: 22800, ssd_jpy: 17350, ppi_index: 131.9, inventory_ratio: 73.8 },
+        { month: "2026-04", ddr5_jpy: 23200, ssd_jpy: 17550, ppi_index: 132.8, inventory_ratio: 74.2 },
+        { month: "2026-05", ddr5_jpy: 23500, ssd_jpy: 17700, ppi_index: 133.6, inventory_ratio: 75.1 },
+        { month: "2026-06", ddr5_jpy: 23750, ssd_jpy: 17850, ppi_index: 134.3, inventory_ratio: 76.4 },
+        { month: "2026-07", ddr5_jpy: 23800, ssd_jpy: 17900, ppi_index: 134.8, inventory_ratio: 78.0 },
+        { month: "2026-08", ddr5_jpy: 23600, ssd_jpy: 17650, ppi_index: 134.7, inventory_ratio: 80.6 },
+        { month: "2026-09", ddr5_jpy: 23100, ssd_jpy: 17100, ppi_index: 134.2, inventory_ratio: 83.8 },
+        { month: "2026-10", ddr5_jpy: 22450, ssd_jpy: 16500, ppi_index: 133.5, inventory_ratio: 87.2 },
+        { month: "2026-11", ddr5_jpy: 21800, ssd_jpy: 15950, ppi_index: 132.7, inventory_ratio: 90.4 },
+        { month: "2026-12", ddr5_jpy: 21200, ssd_jpy: 15450, ppi_index: 131.9, inventory_ratio: 93.2 }
+      ],
+      skus: [
+        {
+          category: "DDR5",
+          name: "Crucial Pro DDR5-5600 32GB Kit (16GB×2)",
+          jan: "0649528937803",
+          lowest_jpy: 19800,
+          median_jpy: 20980,
+          change_30d_pct: -3.2,
+          status: "値下がり傾向"
+        },
+        {
+          category: "DDR5",
+          name: "Corsair VENGEANCE DDR5-5600 32GB (16GB×2)",
+          jan: "0840006669968",
+          lowest_jpy: 20480,
+          median_jpy: 21650,
+          change_30d_pct: -2.4,
+          status: "値下がり傾向"
+        },
+        {
+          category: "NVMe SSD",
+          name: "WD_BLACK SN850X NVMe SSD 1TB (Gen4)",
+          jan: "0718037891439",
+          lowest_jpy: 15980,
+          median_jpy: 16800,
+          change_30d_pct: -3.8,
+          status: "値下がり傾向"
+        },
+        {
+          category: "NVMe SSD",
+          name: "Crucial P3 Plus 1TB PCIe Gen4 NVMe",
+          jan: "0649528918826",
+          lowest_jpy: 12980,
+          median_jpy: 13850,
+          change_30d_pct: -4.1,
+          status: "値下がり傾向"
+        },
+        {
+          category: "NVMe SSD",
+          name: "KIOXIA EXCERIA PLUS G3 1TB NVMe SSD",
+          jan: "4582563856417",
+          lowest_jpy: 14200,
+          median_jpy: 15100,
+          change_30d_pct: -1.6,
+          status: "ピークアウト"
+        }
+      ]
+    };
+
+    // Global Application State
+    const state = {
+      data: null,
+      isLive: false,
+      range: "24", // '6', '12', '24', 'all'
+      indexedMode: false,
+      visibleSeries: {
+        ddr5: true,
+        ssd: true,
+        ppi: false,
+        inv: true
+      },
+      charts: {
+        main: null,
+        cycle: null,
+        growth: null
+      }
+    };
+
+    // Utility: Format Currency (JPY)
+    function formatJPY(val) {
+      if (val == null || isNaN(val)) return "--";
+      return "¥" + Math.round(val).toLocaleString("ja-JP");
+    }
+
+    // Utility: Format Percentage with sign
+    function formatPct(val, decimals = 1) {
+      if (val == null || isNaN(val)) return "--";
+      const sign = val > 0 ? "+" : "";
+      return `${sign}${val.toFixed(decimals)}%`;
+    }
+
+    // Utility: Show Toast Notification
+    function showToast(message, type = "info") {
+      const container = document.getElementById("toastContainer");
+      const toast = document.createElement("div");
+
+      const styles = {
+        info: "bg-slate-900 text-white border-slate-700",
+        success: "bg-emerald-700 text-white border-emerald-600",
+        error: "bg-rose-700 text-white border-rose-600"
+      };
+
+      toast.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-lg border text-xs sm:text-sm font-medium flex items-center justify-between gap-3 transition-all duration-300 opacity-0 translate-y-2 ${styles[type] || styles.info}`;
+      toast.innerHTML = `<span>${message}</span>`;
+      container.appendChild(toast);
+
+      requestAnimationFrame(() => {
+        toast.classList.remove("opacity-0", "translate-y-2");
+      });
+
+      setTimeout(() => {
+        toast.classList.add("opacity-0", "translate-y-2");
+        setTimeout(() => toast.remove(), 300);
+      }, 3500);
+    }
+
+    // Filter series by selected range
+    function getFilteredSeries() {
+      const all = state.data?.series || [];
+      if (state.range === "all") return all;
+      const count = parseInt(state.range, 10);
+      return all.slice(-count);
+    }
+
+    // Update Header Status Badge
+    function renderHeaderMeta() {
+      const badge = document.getElementById("dataSourceBadge");
+      const text = document.getElementById("dataSourceText");
+      const updated = document.getElementById("lastUpdatedText");
+
+      updated.textContent = state.data?.meta?.lastUpdated || "--";
+
+      if (state.isLive) {
+        badge.className = "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-800 border border-emerald-200/80";
+        badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span><span>LIVE: data/market_data.json</span>`;
+      } else {
+        badge.className = "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200/80";
+        badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span><span>デモデータ表示中</span>`;
+      }
+    }
+
+    // Dynamically calculate Market Turnaround Signal from latest 3 months
+    function renderSignalBanner() {
+      const series = state.data?.series || [];
+      if (series.length < 4) return;
+
+      const latest = series[series.length - 1];
+      const threeMonthsAgo = series[series.length - 4];
+
+      // Average retail price 3-month % change (DDR5 + SSD)
+      const ddr5Change3m = ((latest.ddr5_jpy - threeMonthsAgo.ddr5_jpy) / threeMonthsAgo.ddr5_jpy) * 100;
+      const ssdChange3m = ((latest.ssd_jpy - threeMonthsAgo.ssd_jpy) / threeMonthsAgo.ssd_jpy) * 100;
+      const avgPriceMomentum = (ddr5Change3m + ssdChange3m) / 2;
+
+      // Inventory ratio 3-month point change
+      const invChange3m = latest.inventory_ratio - threeMonthsAgo.inventory_ratio;
+
+      const banner = document.getElementById("signalBanner");
+      const iconWrap = document.getElementById("signalIconWrapper");
+      const phaseBadge = document.getElementById("signalPhaseBadge");
+      const desc = document.getElementById("signalDescription");
+      const priceMomEl = document.getElementById("signalPriceMomentum");
+      const invTrendEl = document.getElementById("signalInventoryTrend");
+
+      priceMomEl.textContent = formatPct(avgPriceMomentum, 1);
+      invTrendEl.textContent = `${invChange3m >= 0 ? "+" : ""}${invChange3m.toFixed(1)} pt`;
+
+      // Determine market phase
+      if (avgPriceMomentum < -1.0 && invChange3m > 2.0) {
+        // Turnaround / Relief
+        banner.className = "rounded-2xl border p-4 sm:p-5 shadow-sm transition-colors bg-emerald-50/80 border-emerald-200/80";
+        iconWrap.className = "w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0 mt-0.5";
+        phaseBadge.className = "inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-600 text-white";
+        phaseBadge.textContent = "ピークアウト・好転の兆し";
+        desc.textContent = `直近3ヶ月でメモリ在庫率指数が +${invChange3m.toFixed(1)}pt 回復する一方、DDR5/SSDの実売価格は平均 ${avgPriceMomentum.toFixed(1)}% 低下しています。AI向け需要による極端な供給逼迫が緩和し、消費者向け価格にも値下がりの初動が見え始めています。`;
+      } else if (avgPriceMomentum > 2.0 && invChange3m < -1.0) {
+        // Tight supply / Price Surge
+        banner.className = "rounded-2xl border p-4 sm:p-5 shadow-sm transition-colors bg-rose-50/80 border-rose-200/80";
+        iconWrap.className = "w-10 h-10 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0 mt-0.5";
+        phaseBadge.className = "inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-600 text-white";
+        phaseBadge.textContent = "供給逼迫・価格高騰フェーズ";
+        desc.textContent = `在庫率指数が ${invChange3m.toFixed(1)}pt 低下し、実売価格は直近3ヶ月で ${formatPct(avgPriceMomentum, 1)} 上昇しています。AIデータセンター向け需要の圧迫が強く、消費者向け市場でも値上がり圧力が継続中です。`;
+      } else {
+        // Transitional / Plateau
+        banner.className = "rounded-2xl border p-4 sm:p-5 shadow-sm transition-colors bg-amber-50/80 border-amber-200/80";
+        iconWrap.className = "w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0 mt-0.5";
+        phaseBadge.className = "inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-600 text-white";
+        phaseBadge.textContent = "高止まり・転換点模索";
+        desc.textContent = `価格モメンタム（${formatPct(avgPriceMomentum, 1)}）と在庫率変化（${invChange3m >= 0 ? "+" : ""}${invChange3m.toFixed(1)}pt）は均衡しつつあります。今後の在庫回復ペースが価格下落の鍵となります。`;
+      }
+    }
+
+    // Render 4 KPI Cards
+    function renderKPIs() {
+      const series = state.data?.series || [];
+      if (series.length < 2) return;
+
+      const latest = series[series.length - 1];
+      const prev = series[series.length - 2];
+      const threeMonthsAgo = series[Math.max(0, series.length - 4)];
+      const yearAgo = series[Math.max(0, series.length - 13)];
+
+      // Peaks
+      const ddr5Peak = Math.max(...series.map(d => d.ddr5_jpy));
+      const ssdPeak = Math.max(...series.map(d => d.ssd_jpy));
+
+      // Helper for coloring price changes (down = emerald/good for consumers, up = rose/expensive)
+      const colorPrice = (val) => val <= 0 ? "text-emerald-600" : "text-rose-600";
+
+      // 1. DDR5
+      const ddr5Mom = ((latest.ddr5_jpy - prev.ddr5_jpy) / prev.ddr5_jpy) * 100;
+      const ddr5FromPeak = ((latest.ddr5_jpy - ddr5Peak) / ddr5Peak) * 100;
+      document.getElementById("kpiDdr5Price").textContent = formatJPY(latest.ddr5_jpy);
+      const kpiDdr5Mom = document.getElementById("kpiDdr5Mom");
+      kpiDdr5Mom.textContent = formatPct(ddr5Mom);
+      kpiDdr5Mom.className = `font-semibold ${colorPrice(ddr5Mom)}`;
+      const kpiDdr5Peak = document.getElementById("kpiDdr5Peak");
+      kpiDdr5Peak.textContent = formatPct(ddr5FromPeak);
+      kpiDdr5Peak.className = `font-semibold ${colorPrice(ddr5FromPeak)}`;
+
+      // 2. NVMe SSD
+      const ssdMom = ((latest.ssd_jpy - prev.ssd_jpy) / prev.ssd_jpy) * 100;
+      const ssdFromPeak = ((latest.ssd_jpy - ssdPeak) / ssdPeak) * 100;
+      document.getElementById("kpiSsdPrice").textContent = formatJPY(latest.ssd_jpy);
+      const kpiSsdMom = document.getElementById("kpiSsdMom");
+      kpiSsdMom.textContent = formatPct(ssdMom);
+      kpiSsdMom.className = `font-semibold ${colorPrice(ssdMom)}`;
+      const kpiSsdPeak = document.getElementById("kpiSsdPeak");
+      kpiSsdPeak.textContent = formatPct(ssdFromPeak);
+      kpiSsdPeak.className = `font-semibold ${colorPrice(ssdFromPeak)}`;
+
+      // 3. PPI
+      const ppiYoy = ((latest.ppi_index - yearAgo.ppi_index) / yearAgo.ppi_index) * 100;
+      const ppiMom = ((latest.ppi_index - prev.ppi_index) / prev.ppi_index) * 100;
+      document.getElementById("kpiPpiValue").textContent = latest.ppi_index.toFixed(1);
+      const kpiPpiYoy = document.getElementById("kpiPpiYoy");
+      kpiPpiYoy.textContent = formatPct(ppiYoy);
+      kpiPpiYoy.className = `font-semibold ${colorPrice(ppiYoy)}`;
+      const kpiPpiMom = document.getElementById("kpiPpiMom");
+      kpiPpiMom.textContent = formatPct(ppiMom);
+      kpiPpiMom.className = `font-semibold ${colorPrice(ppiMom)}`;
+
+      // 4. Inventory Ratio
+      const invDiff3m = latest.inventory_ratio - threeMonthsAgo.inventory_ratio;
+      document.getElementById("kpiInvValue").textContent = latest.inventory_ratio.toFixed(1);
+      const kpiInvTrend = document.getElementById("kpiInvTrend");
+      kpiInvTrend.textContent = `${invDiff3m >= 0 ? "+" : ""}${invDiff3m.toFixed(1)} pt`;
+      kpiInvTrend.className = `font-semibold ${invDiff3m >= 0 ? "text-emerald-600" : "text-rose-600"}`;
+
+      const kpiInvStatus = document.getElementById("kpiInvStatus");
+      if (latest.inventory_ratio < 80) {
+        kpiInvStatus.textContent = "供給逼迫";
+        kpiInvStatus.className = "px-2 py-0.5 rounded-full text-[11px] font-medium bg-rose-50 text-rose-700 border border-rose-200";
+      } else if (invDiff3m > 2) {
+        kpiInvStatus.textContent = "回復傾向";
+        kpiInvStatus.className = "px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200";
+      } else {
+        kpiInvStatus.textContent = "標準水準";
+        kpiInvStatus.className = "px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600";
+      }
+    }
+
+    // Render Main Dual-Axis Chart
+    function renderMainChart() {
+      const ctx = document.getElementById("mainChart").getContext("2d");
+      const filtered = getFilteredSeries();
+      if (!filtered.length) return;
+
+      const labels = filtered.map(d => d.month);
+      const base = filtered[0];
+      const isIndexed = state.indexedMode;
+
+      const datasets = [];
+
+      if (state.visibleSeries.ddr5) {
+        datasets.push({
+          type: "line",
+          label: isIndexed ? "DDR5 実売価格 (指数)" : "DDR5 実売価格 (円)",
+          data: filtered.map(d => isIndexed ? +(d.ddr5_jpy / base.ddr5_jpy * 100).toFixed(1) : d.ddr5_jpy),
+          borderColor: "#4f46e5", // indigo-600
+          backgroundColor: "rgba(79, 70, 229, 0.08)",
+          borderWidth: 2.5,
+          pointRadius: 2.5,
+          pointHoverRadius: 5,
+          tension: 0.3,
+          yAxisID: "yLeft",
+          order: 1
+        });
+      }
+
+      if (state.visibleSeries.ssd) {
+        datasets.push({
+          type: "line",
+          label: isIndexed ? "NVMe SSD 実売価格 (指数)" : "NVMe SSD 実売価格 (円)",
+          data: filtered.map(d => isIndexed ? +(d.ssd_jpy / base.ssd_jpy * 100).toFixed(1) : d.ssd_jpy),
+          borderColor: "#10b981", // emerald-500
+          backgroundColor: "rgba(16, 185, 129, 0.08)",
+          borderWidth: 2.5,
+          pointRadius: 2.5,
+          pointHoverRadius: 5,
+          tension: 0.3,
+          yAxisID: "yLeft",
+          order: 2
+        });
+      }
+
+      if (state.visibleSeries.ppi) {
+        datasets.push({
+          type: "line",
+          label: isIndexed ? "半導体 PPI (指数化)" : "半導体 PPI (原指数)",
+          data: filtered.map(d => isIndexed ? +(d.ppi_index / base.ppi_index * 100).toFixed(1) : d.ppi_index),
+          borderColor: "#f59e0b", // amber-500
+          borderDash: [5, 4],
+          borderWidth: 2,
+          pointRadius: 2,
+          pointHoverRadius: 5,
+          tension: 0.3,
+          yAxisID: isIndexed ? "yLeft" : "yRight",
+          order: 3
+        });
+      }
+
+      if (state.visibleSeries.inv) {
+        datasets.push({
+          type: "bar",
+          label: isIndexed ? "メモリ在庫率 (指数化)" : "メモリ在庫率指数",
+          data: filtered.map(d => isIndexed ? +(d.inventory_ratio / base.inventory_ratio * 100).toFixed(1) : d.inventory_ratio),
+          backgroundColor: "rgba(56, 189, 248, 0.22)", // sky-400 translucent
+          borderColor: "rgba(56, 189, 248, 0.45)",
+          borderWidth: 1,
+          borderRadius: 4,
+          yAxisID: isIndexed ? "yLeft" : "yRight",
+          order: 4
+        });
+      }
+
+      if (state.charts.main) {
+        state.charts.main.destroy();
+      }
+
+      state.charts.main = new Chart(ctx, {
+        data: { labels, datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: {
+            mode: "index",
+            intersect: false
+          },
+          plugins: {
+            legend: {
+              display: false // Managed by custom checkboxes above
+            },
+            tooltip: {
+              backgroundColor: "rgba(15, 23, 42, 0.94)",
+              titleColor: "#f8fafc",
+              bodyColor: "#e2e8f0",
+              padding: 12,
+              cornerRadius: 10,
+              callbacks: {
+                label: (ctx) => {
+                  const label = ctx.dataset.label || "";
+                  const val = ctx.parsed.y;
+                  if (isIndexed) {
+                    return ` ${label}: ${val.toFixed(1)} (開始月=100)`;
+                  }
+                  if (label.includes("円")) {
+                    return ` ${label}: ${formatJPY(val)}`;
+                  }
+                  return ` ${label}: ${val.toFixed(1)}`;
+                }
+              }
+            }
+          },
+          scales: {
+            x: {
+              grid: { display: false },
+              ticks: {
+                color: "#64748b",
+                font: { size: 11 }
+              }
+            },
+            yLeft: {
+              type: "linear",
+              position: "left",
+              grid: { color: "#f1f5f9" },
+              title: {
+                display: true,
+                text: isIndexed ? "指数 (開始月 = 100)" : "実売価格 (円)",
+                color: "#64748b",
+                font: { size: 11, weight: "600" }
+              },
+              ticks: {
+                color: "#64748b",
+                font: { size: 11 },
+                callback: (v) => isIndexed ? v : "¥" + v.toLocaleString("ja-JP")
+              }
+            },
+            yRight: {
+              display: !isIndexed && (state.visibleSeries.inv || state.visibleSeries.ppi),
+              type: "linear",
+              position: "right",
+              grid: { drawOnChartArea: false },
+              title: {
+                display: true,
+                text: "在庫率指数 / PPI",
+                color: "#64748b",
+                font: { size: 11, weight: "600" }
+              },
+              ticks: {
+                color: "#64748b",
+                font: { size: 11 }
+              }
+            }
+          }
+        }
+      });
+    }
+
+    // Custom Plugin for 4-Quadrant Background & Labels on Cycle Map
+    const quadrantPlugin = {
+      id: "quadrantPlugin",
+      beforeDraw(chart) {
+        const { ctx, chartArea: { left, top, right, bottom }, scales: { x, y } } = chart;
+        if (!x || !y) return;
+
+        const midX = x.getPixelForValue(90); // Threshold between tight (<90) and recovering/loose (>=90)
+        const midY = y.getPixelForValue(0);  // 0% MoM price change
+
+        const clampX = Math.max(left, Math.min(right, midX));
+        const clampY = Math.max(top, Math.min(bottom, midY));
+
+        ctx.save();
+
+        // Top-Left: 供給逼迫・高騰 (Rose tint)
+        ctx.fillStyle = "rgba(244, 63, 94, 0.04)";
+        ctx.fillRect(left, top, clampX - left, clampY - top);
+
+        // Bottom-Right: ピークアウト・好転兆し (Emerald tint)
+        ctx.fillStyle = "rgba(16, 185, 129, 0.06)";
+        ctx.fillRect(clampX, clampY, right - clampX, bottom - clampY);
+
+        // Crosshair lines
+        ctx.strokeStyle = "#cbd5e1";
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(clampX, top);
+        ctx.lineTo(clampX, bottom);
+        ctx.moveTo(left, clampY);
+        ctx.lineTo(right, clampY);
+        ctx.stroke();
+
+        // Quadrant Labels
+        ctx.setLineDash([]);
+        ctx.font = '600 10px "Inter", "Noto Sans JP", sans-serif';
+
+        ctx.fillStyle = "rgba(225, 29, 72, 0.75)";
+        ctx.textAlign = "left";
+        ctx.fillText("供給逼迫・高騰", left + 8, top + 16);
+
+        ctx.fillStyle = "rgba(100, 116, 139, 0.75)";
+        ctx.textAlign = "right";
+        ctx.fillText("底打ち・需要回復", right - 8, top + 16);
+
+        ctx.fillStyle = "rgba(217, 119, 6, 0.75)";
+        ctx.textAlign = "left";
+        ctx.fillText("ピークアウト初動", left + 8, bottom - 8);
+
+        ctx.fillStyle = "rgba(5, 150, 105, 0.85)";
+        ctx.textAlign = "right";
+        ctx.fillText("在庫回復・値下がり（好転）", right - 8, bottom - 8);
+
+        ctx.restore();
+      }
+    };
+
+    // Render Supply-Demand Cycle Map (Scatter + Trajectory)
+    function renderCycleChart() {
+      const ctx = document.getElementById("cycleChart").getContext("2d");
+      const all = state.data?.series || [];
+      if (all.length < 2) return;
+
+      // Build MoM composite price change vs Inventory Ratio
+      const points = [];
+      for (let i = 1; i < all.length; i++) {
+        const curr = all[i];
+        const prev = all[i - 1];
+        const ddr5Mom = ((curr.ddr5_jpy - prev.ddr5_jpy) / prev.ddr5_jpy) * 100;
+        const ssdMom = ((curr.ssd_jpy - prev.ssd_jpy) / prev.ssd_jpy) * 100;
+        const compositeMom = +((ddr5Mom + ssdMom) / 2).toFixed(2);
+        points.push({
+          x: curr.inventory_ratio,
+          y: compositeMom,
+          month: curr.month
+        });
+      }
+
+      // Slice to match selected range (at least 6 points)
+      const count = state.range === "all" ? points.length : Math.min(points.length, parseInt(state.range, 10));
+      const sliced = points.slice(-count);
+
+      const pointRadii = sliced.map((_, idx) => idx === sliced.length - 1 ? 7 : 3.5);
+      const pointColors = sliced.map((_, idx) =>
+        idx === sliced.length - 1 ? "#10b981" : "rgba(79, 70, 229, 0.65)"
+      );
+
+      if (state.charts.cycle) {
+        state.charts.cycle.destroy();
+      }
+
+      state.charts.cycle = new Chart(ctx, {
+        type: "scatter",
+        data: {
+          datasets: [
+            {
+              label: "需給サイクル軌跡",
+              data: sliced,
+              showLine: true,
+              borderColor: "rgba(79, 70, 229, 0.4)",
+              borderWidth: 2,
+              pointRadius: pointRadii,
+              pointBackgroundColor: pointColors,
+              pointBorderColor: "#ffffff",
+              pointBorderWidth: 1.5,
+              pointHoverRadius: 7,
+              tension: 0.2
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              backgroundColor: "rgba(15, 23, 42, 0.94)",
+              padding: 10,
+              cornerRadius: 8,
+              callbacks: {
+                label: (ctx) => {
+                  const pt = ctx.raw;
+                  return `${pt.month} | 在庫率: ${pt.x.toFixed(1)} / 価格前月比: ${formatPct(pt.y, 2)}`;
+                }
+              }
+            }
+          },
+          scales: {
+            x: {
+              title: {
+                display: true,
+                text: "メモリ在庫率指数（右ほど供給緩和）",
+                color: "#64748b",
+                font: { size: 11, weight: "600" }
+              },
+              grid: { color: "#f1f5f9" },
+              ticks: { color: "#64748b", font: { size: 11 } }
+            },
+            y: {
+              title: {
+                display: true,
+                text: "実売価格 前月比 (%)",
+                color: "#64748b",
+                font: { size: 11, weight: "600" }
+              },
+              grid: { color: "#f1f5f9" },
+              ticks: {
+                color: "#64748b",
+                font: { size: 11 },
+                callback: (v) => `${v > 0 ? "+" : ""}${v}%`
+              }
+            }
+          }
+        },
+        plugins: [quadrantPlugin]
+      });
+    }
+
+    // Render Category Cumulative Change Comparison Chart
+    function renderGrowthChart() {
+      const ctx = document.getElementById("growthChart").getContext("2d");
+      const filtered = getFilteredSeries();
+      if (!filtered.length) return;
+
+      const base = filtered[0];
+      const labels = filtered.map(d => d.month);
+
+      const calcPct = (val, baseVal) => +(((val - baseVal) / baseVal) * 100).toFixed(1);
+
+      if (state.charts.growth) {
+        state.charts.growth.destroy();
+      }
+
+      state.charts.growth = new Chart(ctx, {
+        type: "line",
+        data: {
+          labels,
+          datasets: [
+            {
+              label: "DDR5 実売価格",
+              data: filtered.map(d => calcPct(d.ddr5_jpy, base.ddr5_jpy)),
+              borderColor: "#4f46e5",
+              backgroundColor: "rgba(79, 70, 229, 0.08)",
+              borderWidth: 2.2,
+              pointRadius: 2,
+              tension: 0.3
+            },
+            {
+              label: "NVMe SSD 実売価格",
+              data: filtered.map(d => calcPct(d.ssd_jpy, base.ssd_jpy)),
+              borderColor: "#10b981",
+              backgroundColor: "rgba(16, 185, 129, 0.08)",
+              borderWidth: 2.2,
+              pointRadius: 2,
+              tension: 0.3
+            },
+            {
+              label: "半導体 PPI (FRED)",
+              data: filtered.map(d => calcPct(d.ppi_index, base.ppi_index)),
+              borderColor: "#f59e0b",
+              borderDash: [4, 4],
+              borderWidth: 2,
+              pointRadius: 2,
+              tension: 0.3
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: {
+            mode: "index",
+            intersect: false
+          },
+          plugins: {
+            legend: {
+              position: "top",
+              align: "end",
+              labels: {
+                boxWidth: 10,
+                usePointStyle: true,
+                font: { size: 11 },
+                color: "#475569"
+              }
+            },
+            tooltip: {
+              backgroundColor: "rgba(15, 23, 42, 0.94)",
+              padding: 10,
+              cornerRadius: 8,
+              callbacks: {
+                label: (ctx) => ` ${ctx.dataset.label}: ${formatPct(ctx.parsed.y, 1)}`
+              }
+            }
+          },
+          scales: {
+            x: {
+              grid: { display: false },
+              ticks: { color: "#64748b", font: { size: 11 } }
+            },
+            y: {
+              grid: { color: "#f1f5f9" },
+              ticks: {
+                color: "#64748b",
+                font: { size: 11 },
+                callback: (v) => `${v > 0 ? "+" : ""}${v}%`
+              }
+            }
+          }
+        }
+      });
+    }
+
+    // Render Monitored Retail SKU Table
+    function renderSkuTable() {
+      const tbody = document.getElementById("skuTableBody");
+      const skus = state.data?.skus || [];
+
+      if (!skus.length) {
+        tbody.innerHTML = `<tr><td colspan="7" class="py-6 text-center text-slate-400 text-xs">監視対象のSKUデータがありません</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = skus.map(item => {
+        const isDdr5 = item.category.toUpperCase().includes("DDR");
+        const catClass = isDdr5
+          ? "bg-indigo-50 text-indigo-700 border-indigo-200/80"
+          : "bg-emerald-50 text-emerald-700 border-emerald-200/80";
+
+        const changeColor = item.change_30d_pct <= 0 ? "text-emerald-600" : "text-rose-600";
+
+        let statusClass = "bg-slate-100 text-slate-700";
+        if (item.status.includes("値下がり")) {
+          statusClass = "bg-emerald-50 text-emerald-700 border border-emerald-200/80";
+        } else if (item.status.includes("ピークアウト")) {
+          statusClass = "bg-amber-50 text-amber-700 border border-amber-200/80";
+        } else if (item.status.includes("上昇") || item.status.includes("高騰")) {
+          statusClass = "bg-rose-50 text-rose-700 border border-rose-200/80";
+        }
+
+        return `
+          <tr class="hover:bg-slate-50/80 transition-colors">
+            <td class="py-3.5 px-5 whitespace-nowrap">
+              <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border ${catClass}">
+                ${item.category}
+              </span>
+            </td>
+            <td class="py-3.5 px-4 font-medium text-slate-900 min-w-[220px]">${item.name}</td>
+            <td class="py-3.5 px-4 text-xs font-mono text-slate-500 whitespace-nowrap">${item.jan}</td>
+            <td class="py-3.5 px-4 text-right font-semibold text-slate-900 tabular-nums whitespace-nowrap">${formatJPY(item.lowest_jpy)}</td>
+            <td class="py-3.5 px-4 text-right text-slate-600 tabular-nums whitespace-nowrap">${formatJPY(item.median_jpy)}</td>
+            <td class="py-3.5 px-4 text-right font-semibold tabular-nums whitespace-nowrap ${changeColor}">${formatPct(item.change_30d_pct, 1)}</td>
+            <td class="py-3.5 px-5 text-center whitespace-nowrap">
+              <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${statusClass}">
+                ${item.status}
+              </span>
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    // Master Render Function
+    function renderAll() {
+      renderHeaderMeta();
+      renderSignalBanner();
+      renderKPIs();
+      renderMainChart();
+      renderCycleChart();
+      renderGrowthChart();
+      renderSkuTable();
+    }
+
+    // Load data from ./data/market_data.json with seamless fallback to DEMO_DATA
+    async function loadInitialData() {
+      try {
+        const res = await fetch("./data/market_data.json", { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const json = await res.json();
+        if (!json || !Array.isArray(json.series) || json.series.length === 0) {
+          throw new Error("Invalid JSON schema");
+        }
+        state.data = json;
+        state.isLive = true;
+      } catch (err) {
+        // Fallback to realistic embedded sample data
+        state.data = DEMO_DATA;
+        state.isLive = false;
+      }
+      renderAll();
+    }
+
+    // Event Listeners Setup
+    function setupEventListeners() {
+      // Time Range Filter Buttons
+      document.querySelectorAll(".range-btn").forEach(btn => {
+        btn.addEventListener("click", (e) => {
+          state.range = e.currentTarget.dataset.range;
+          document.querySelectorAll(".range-btn").forEach(b => {
+            b.className = "range-btn px-3 py-1 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition-colors cursor-pointer";
+          });
+          e.currentTarget.className = "range-btn px-3 py-1 rounded-lg text-xs font-semibold bg-white text-indigo-700 shadow-xs transition-colors cursor-pointer";
+          renderMainChart();
+          renderCycleChart();
+          renderGrowthChart();
+        });
+      });
+
+      // Indexed Mode Toggle
+      document.getElementById("toggleIndexedMode").addEventListener("change", (e) => {
+        state.indexedMode = e.target.checked;
+        renderMainChart();
+      });
+
+      // Series Visibility Checkboxes
+      const chkMap = {
+        chkDdr5: "ddr5",
+        chkSsd: "ssd",
+        chkPpi: "ppi",
+        chkInv: "inv"
+      };
+      Object.entries(chkMap).forEach(([id, key]) => {
+        document.getElementById(id).addEventListener("change", (e) => {
+          state.visibleSeries[key] = e.target.checked;
+          renderMainChart();
+        });
+      });
+
+      // Local JSON Import
+      const fileInput = document.getElementById("jsonFileInput");
+      document.getElementById("btnImportJson").addEventListener("click", () => {
+        fileInput.click();
+      });
+
+      fileInput.addEventListener("change", (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          try {
+            const parsed = JSON.parse(ev.target.result);
+            if (!parsed || !Array.isArray(parsed.series) || parsed.series.length < 2) {
+              throw new Error("series配列（2件以上）が含まれる正しいJSONを指定してください。");
+            }
+            state.data = parsed;
+            state.isLive = true;
+            renderAll();
+            showToast(`「${file.name}」を読み込みました（${parsed.series.length}ヶ月分）`, "success");
+          } catch (err) {
+            showToast(`JSONの読み込みに失敗しました: ${err.message}`, "error");
+          } finally {
+            fileInput.value = "";
+          }
+        };
+        reader.readAsText(file);
+      });
+
+      // Sample JSON Export
+      document.getElementById("btnExportJson").addEventListener("click", () => {
+        try {
+          const jsonStr = JSON.stringify(state.data, null, 2);
+          const blob = new Blob([jsonStr], { type: "application/json" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = "market_data.json";
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(url);
+          showToast("market_data.json をダウンロードしました", "info");
+        } catch (err) {
+          showToast("JSONの書き出しに失敗しました", "error");
+        }
+      });
+    }
+
+    // Initialize Application
+    window.addEventListener("DOMContentLoaded", () => {
+      setupEventListeners();
+      loadInitialData();
+    });
+  </script>
+</body>
+</html>
